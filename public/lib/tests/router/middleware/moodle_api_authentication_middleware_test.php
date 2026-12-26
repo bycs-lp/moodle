@@ -19,6 +19,7 @@ namespace core\router\middleware;
 use core\api\repository\api_token_repository;
 use core\api\token_manager;
 use core\di;
+use core\router\require_login;
 use core\router\route;
 use core\router\scope\scopeset;
 use core\tests\fake_plugins_test_trait;
@@ -270,6 +271,49 @@ final class moodle_api_authentication_middleware_test extends route_testcase {
             OAuthServerException::invalidCredentials()->getHttpStatusCode(),
             $response->getStatusCode(),
         );
+    }
+
+    /**
+     * An API request without a session must not become the page the user is sent to after logging in.
+     *
+     * @param array $login The login requirements of the route.
+     * @param null|string $wantsurl The page the user wanted before, which has to be kept.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('login_does_not_return_to_api_provider')]
+    public function test_login_does_not_return_to_api(array $login, ?string $wantsurl): void {
+        global $PAGE, $SESSION;
+        $this->resetAfterTest();
+        $this->setUser(null);
+        $PAGE->set_url('/api/rest/v2/core/test');
+        $course = $this->getDataGenerator()->create_course();
+        $SESSION->wantsurl = $wantsurl;
+
+        $route = new route(requirelogin: new require_login(...$login, courseattributename: 'course'));
+        $request = (new ServerRequest('GET', '/test'))
+            ->withAttribute(route::class, $route)
+            ->withAttribute('course', $course);
+
+        try {
+            $this->get_middleware()->process($request, $this->get_recording_handler());
+            $this->fail('The request must not be handled without login.');
+        } catch (\moodle_exception $e) {
+            // Redirects are not possible in tests.
+            $this->assertSame('redirecterrordetected', $e->errorcode);
+        }
+        $this->assertSame($wantsurl, $SESSION->wantsurl);
+    }
+
+    /**
+     * Data provider for test_login_does_not_return_to_api.
+     *
+     * @return \Generator
+     */
+    public static function login_does_not_return_to_api_provider(): \Generator {
+        foreach ([null, 'https://www.example.com/moodle/course/view.php?id=2'] as $wantsurl) {
+            $name = $wantsurl === null ? 'without' : 'with';
+            yield "login, $name earlier page" => [['requirelogin' => true], $wantsurl];
+            yield "course login, $name earlier page" => [['requirelogin' => false, 'requirecourselogin' => true], $wantsurl];
+        }
     }
 
     /**
