@@ -109,15 +109,18 @@ class moodle_api_authentication_middleware extends moodle_authentication_middlew
                 $courseattributename = $requirements->get_course_attribute_name();
                 $courseorid = $courseattributename ? $request->getAttribute($courseattributename, null) : null;
 
+                // Never return the user to an API endpoint after login: they would see the raw response.
                 if ($requirements->should_require_course_login()) {
                     require_course_login(
                         $courseorid,
                         $requirements->should_autologin_guest(),
+                        setwantsurltome: false,
                     );
                 } else if ($requirements->should_require_login()) {
                     require_login(
                         $courseorid,
                         $requirements->should_autologin_guest(),
+                        setwantsurltome: false,
                     );
                 }
             }
